@@ -13,6 +13,8 @@ import '../../providers/role_provider.dart';
 import '../../providers/trabajopractico_provider.dart';
 import '../../widgets/indicador_disponibilidad_tp.dart';
 import '../../widgets/tp_insumo_fila.dart';
+import '../../widgets/contenido_centrado.dart';
+import 'tp_exportacion.dart';
 
 // ConsumerWidget: lee el TP, el rol y el stock desde providers.
 // La regla "alcanza / no alcanza" no se calcula acá: viene de TpService
@@ -39,41 +41,43 @@ class TpDetalleScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: AppColors.screenBackground,
       body: SafeArea(
-        child: Column(
-          children: [
-            // Flecha y título van siempre, así se puede volver aunque el TP
-            // todavía esté cargando o haya dado error.
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.chevron_left),
-                    iconSize: 32,
-                    color: AppColors.backIconColor,
-                    tooltip: AppStrings.volver,
-                    onPressed: () => _volver(context),
-                  ),
-                  Expanded(
-                    child: Text(
-                      tpAsync.value?.nombre ?? '',
-                      style: AppTextStyles.screenTitle,
+        child: ContenidoCentrado(
+          child: Column(
+            children: [
+              // Flecha y título van siempre, así se puede volver aunque el TP
+              // todavía esté cargando o haya dado error.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.chevron_left),
+                      iconSize: 32,
+                      color: AppColors.backIconColor,
+                      tooltip: AppStrings.volver,
+                      onPressed: () => _volver(context),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: Text(
+                        tpAsync.value?.nombre ?? '',
+                        style: AppTextStyles.screenTitle,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              child: tpAsync.when(
-                data: (tp) => tp == null
-                    ? const Center(child: Text(AppStrings.tpNoEncontrado))
-                    : _DetalleTp(tp: tp),
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, stack) =>
-                    const Center(child: Text(AppStrings.tpErrorDetalle)),
+              Expanded(
+                child: tpAsync.when(
+                  data: (tp) => tp == null
+                      ? const Center(child: Text(AppStrings.tpNoEncontrado))
+                      : _DetalleTp(tp: tp),
+                  loading: () => const Center(child: CircularProgressIndicator()),
+                  error: (error, stack) =>
+                      const Center(child: Text(AppStrings.tpErrorDetalle)),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -227,15 +231,21 @@ class _DetalleTp extends ConsumerWidget {
                 const Center(child: Text(AppStrings.tpErrorDisponibilidad)),
           ),
         ),
-        const _BotonesFijos(),
+        _BotonesFijos(
+          onCompartir: () => exportarTp(context, ref, tp, descargar: false),
+          onDescargar: () => exportarTp(context, ref, tp, descargar: true),
+        ),
       ],
     );
   }
 }
 
-// Compartir y Descargar: fijos abajo, todavía sin funcionalidad.
+// Compartir y Descargar la lista del TP: fijos abajo.
 class _BotonesFijos extends StatelessWidget {
-  const _BotonesFijos();
+  const _BotonesFijos({required this.onCompartir, required this.onDescargar});
+
+  final VoidCallback onCompartir;
+  final VoidCallback onDescargar;
 
   @override
   Widget build(BuildContext context) {
@@ -245,8 +255,7 @@ class _BotonesFijos extends StatelessWidget {
         children: [
           Expanded(
             child: OutlinedButton(
-              // TODO: compartir la lista de insumos (R12).
-              onPressed: () {},
+              onPressed: onCompartir,
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(0, 44),
                 backgroundColor: AppColors.cardBackground,
@@ -264,8 +273,7 @@ class _BotonesFijos extends StatelessWidget {
           const SizedBox(width: 16),
           Expanded(
             child: ElevatedButton(
-              // TODO: descargar la lista de insumos (R12).
-              onPressed: () {},
+              onPressed: onDescargar,
               child: Text(
                 AppStrings.descargar,
                 style: AppTextStyles.button(Colors.white),

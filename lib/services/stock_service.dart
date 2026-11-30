@@ -72,11 +72,16 @@ class StockService {
   }
 
   /// Suma [cantidad] al stock del insumo. Deja un movimiento de entrada.
+  ///
+  /// [junto] permite escribir otra cosa en la misma transacción (por ejemplo,
+  /// marcar como comprado un ítem de la lista de compras): o se guarda todo o
+  /// no se guarda nada.
   Future<void> registrarEntrada(
     String insumoId,
     int cantidad,
-    String motivo,
-  ) {
+    String motivo, {
+    void Function(Transaction transaccion)? junto,
+  }) {
     return _aplicar(
       insumoId,
       (stockActual, usuario, ahora) => StockLogica.entrada(
@@ -87,15 +92,18 @@ class StockService {
         ahora: ahora,
         motivo: motivo,
       ),
+      junto: junto,
     );
   }
 
   /// Resta [cantidad] del stock del insumo. Deja un movimiento de salida.
+  /// [junto] es lo mismo que en [registrarEntrada].
   Future<void> registrarSalida(
     String insumoId,
     int cantidad,
-    String motivo,
-  ) {
+    String motivo, {
+    void Function(Transaction transaccion)? junto,
+  }) {
     return _aplicar(
       insumoId,
       (stockActual, usuario, ahora) => StockLogica.salida(
@@ -106,7 +114,63 @@ class StockService {
         ahora: ahora,
         motivo: motivo,
       ),
+      junto: junto,
     );
+  }
+
+  /// Retira varios insumos a la vez, por ejemplo el consumo de un trabajo
+  /// práctico. Es todo o nada: si falla una línea (por ejemplo, no hay stock
+  /// suficiente de un insumo), no se registra ninguna. Cada línea deja su propio
+  /// movimiento de salida, con el mismo [motivo].
+  ///
+  /// Si una línea no se puede hacer, lanza una [StockException] cuyo
+  /// [StockException.insumoId] dice cuál.
+  Future<void> registrarSalidas(
+    List<LineaDeSalida> lineas,
+    String motivo,
+  ) async {
+    final usuario = await _usuarioActual.obtener();
+    final referencias = {
+      for (final linea in lineas)
+        linea.insumoId:
+            _db.collection(InsumoService.coleccion).doc(linea.insumoId),
+    };
+
+    await _db.runTransaction((transaccion) async {
+      // Firestore exige hacer todas las lecturas antes de la primera
+      // escritura.
+      final stocks = <String, int>{};
+      for (final entrada in referencias.entries) {
+        final doc = await transaccion.get(entrada.value);
+        final datos = doc.data();
+        if (!doc.exists || datos == null) {
+          throw StockException(
+            StockLogica.mensajeInsumoNoEncontrado,
+            insumoId: entrada.key,
+          );
+        }
+        stocks[entrada.key] = (datos['stock'] as num).toInt();
+      }
+
+      final cambios = StockLogica.salidas(
+        lineas: lineas,
+        stocks: stocks,
+        usuario: usuario,
+        ahora: DateTime.now(),
+        motivo: motivo,
+      );
+
+      for (var i = 0; i < lineas.length; i++) {
+        transaccion.update(
+          referencias[lineas[i].insumoId]!,
+          {'stock': cambios[i].stockNuevo},
+        );
+        transaccion.set(
+          _db.collection(HistorialService.coleccion).doc(),
+          cambios[i].movimiento.toMap(),
+        );
+      }
+    });
   }
 
   /// Deja el stock del insumo en [cantidadNueva]. Deja un movimiento de ajuste
@@ -138,8 +202,9 @@ class StockService {
       int stockActual,
       UsuarioActual usuario,
       DateTime ahora,
-    ) calcular,
-  ) async {
+    ) calcular, {
+    void Function(Transaction transaccion)? junto,
+  }) async {
     // Quién es la persona se averigua antes: es una lectura de otra colección
     // y no tiene por qué ir dentro de la transacción.
     final usuario = await _usuarioActual.obtener();
@@ -162,6 +227,7 @@ class StockService {
 
       transaccion.update(insumoRef, {'stock': cambio.stockNuevo});
       transaccion.set(movimientoRef, cambio.movimiento.toMap());
+      junto?.call(transaccion);
     });
   }
 }

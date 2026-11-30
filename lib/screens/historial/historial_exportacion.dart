@@ -25,7 +25,7 @@ Future<void> exportarHistorial(
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final movimientos = ref.read(movimientosStockProvider).value;
-  final insumos = ref.read(insumosProvider).value;
+  final insumos = ref.read(insumosConBajasProvider).value;
   if (movimientos == null || insumos == null) return;
 
   final filtro = ref.read(filtroHistorialProvider);
@@ -70,7 +70,9 @@ Future<void> exportarHistorial(
       // El menú de compartir ya es la confirmación: no se agrega otro aviso.
       await servicio.compartir(archivo);
     }
-  } catch (_) {
+  } catch (error, stack) {
+    // Queda en la consola para saber por qué falló el archivo.
+    debugPrint('No se pudo entregar el archivo: $error\n$stack');
     messenger.showSnackBar(
       SnackBar(
         content: Text(

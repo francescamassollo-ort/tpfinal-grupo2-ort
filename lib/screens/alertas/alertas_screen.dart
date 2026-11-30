@@ -9,6 +9,7 @@ import '../../models/alerta.dart';
 import '../../providers/alerta_provider.dart';
 import '../../widgets/app_decorative_background.dart';
 import '../../widgets/app_screen_header.dart';
+import '../../widgets/contenido_centrado.dart';
 import 'alerta_tile.dart';
 import 'alertas_filtro_dialog.dart';
 
@@ -57,6 +58,7 @@ class _AlertasScreenState extends ConsumerState<AlertasScreen> {
     final alertas = ref.watch(alertasFiltradasProvider);
     final vistas = ref.watch(alertasVistasIdsProvider);
     final filtro = ref.watch(filtroAlertasProvider);
+    final hayAlertasSinVer = ref.watch(alertasSinVerProvider).isNotEmpty;
     // Si no hay ninguna alerta, con o sin filtro, no tiene sentido ofrecer
     // "limpiar filtros": no hay nada que el filtro esté escondiendo.
     final hayAlertas =
@@ -69,71 +71,90 @@ class _AlertasScreenState extends ConsumerState<AlertasScreen> {
         // la de arriba.
         child: SafeArea(
           bottom: false,
-          child: Column(
-            children: [
-              AppScreenHeader(
-                title: AppStrings.alertasTitulo,
-                onBack: () => _volver(context),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 26),
-                  child: IconButton(
-                    onPressed: _abrirFiltros,
-                    tooltip: AppStrings.filtros,
-                    // El punto avisa que hay un filtro puesto: sin él, una
-                    // lista corta podría parecer que faltan alertas.
-                    icon: Badge(
-                      isLabelVisible: !filtro.estaVacio,
-                      smallSize: 9,
-                      backgroundColor: AppColors.movementBlue,
-                      child: const Icon(
-                        Icons.tune,
-                        size: 24,
-                        color: AppColors.titleColor,
+          child: ContenidoCentrado(
+            child: Column(
+              children: [
+                AppScreenHeader(
+                  title: AppStrings.alertasTitulo,
+                  onBack: () => _volver(context),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 24, right: 26),
+                  child: Row(
+                    children: [
+                      // Solo si hay algo sin ver: marca todas de una vez, no solo
+                      // las que deja pasar el filtro.
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: hayAlertasSinVer
+                              ? TextButton(
+                                  onPressed: _marcarTodas,
+                                  child: const Text(
+                                    AppStrings.alertasMarcarTodas,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                      IconButton(
+                      onPressed: _abrirFiltros,
+                      tooltip: AppStrings.filtros,
+                      // El punto avisa que hay un filtro puesto: sin él, una
+                      // lista corta podría parecer que faltan alertas.
+                      icon: Badge(
+                        isLabelVisible: !filtro.estaVacio,
+                        smallSize: 9,
+                        backgroundColor: AppColors.movementBlue,
+                        child: const Icon(
+                          Icons.tune,
+                          size: 24,
+                          color: AppColors.titleColor,
+                        ),
                       ),
                     ),
+                    ],
                   ),
                 ),
-              ),
-              Expanded(
-                child: alertas.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (error, stack) => Center(
-                    child: Text(
-                      AppStrings.alertasError,
-                      style: AppTextStyles.listItemSubtitle,
+                Expanded(
+                  child: alertas.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (error, stack) => Center(
+                      child: Text(
+                        AppStrings.alertasError,
+                        style: AppTextStyles.listItemSubtitle,
+                      ),
                     ),
+                    data: (lista) => lista.isEmpty
+                        ? _ListaVacia(
+                            hayFiltro: !filtro.estaVacio && hayAlertas,
+                            onLimpiar:
+                                ref.read(filtroAlertasProvider.notifier).limpiar,
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(36, 8, 36, 20),
+                            itemCount: lista.length,
+                            separatorBuilder: (context, index) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (context, index) {
+                              final alerta = lista[index];
+                              final vista = vistas.contains(alerta.id);
+                              return AlertaTile(
+                                alerta: alerta,
+                                vista: vista,
+                                // Abre el insumo, igual que al tocarlo en Inventario.
+                                onTap: () =>
+                                    context.push('/insumo/${alerta.productoId}'),
+                                onToggleVista: () => _alternarVista(alerta, vista),
+                              );
+                            },
+                          ),
                   ),
-                  data: (lista) => lista.isEmpty
-                      ? _ListaVacia(
-                          hayFiltro: !filtro.estaVacio && hayAlertas,
-                          onLimpiar:
-                              ref.read(filtroAlertasProvider.notifier).limpiar,
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(36, 8, 36, 20),
-                          itemCount: lista.length,
-                          separatorBuilder: (context, index) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (context, index) {
-                            final alerta = lista[index];
-                            final vista = vistas.contains(alerta.id);
-                            return AlertaTile(
-                              alerta: alerta,
-                              vista: vista,
-                              // Abre el insumo, igual que al tocarlo en Inventario.
-                              onTap: () =>
-                                  context.push('/insumo/${alerta.productoId}'),
-                              onToggleVista: () => _alternarVista(alerta, vista),
-                            );
-                          },
-                        ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -150,6 +171,22 @@ class _AlertasScreenState extends ConsumerState<AlertasScreen> {
     );
     if (elegido == null || !mounted) return;
     ref.read(filtroAlertasProvider.notifier).cambiar(elegido);
+  }
+
+  // Marca como vistas todas las alertas nuevas y avisa cuántas fueron.
+  Future<void> _marcarTodas() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final cantidad =
+          await ref.read(alertasAccionesProvider).marcarTodasVistas();
+      messenger.showSnackBar(
+        SnackBar(content: Text(AppStrings.alertasTodasMarcadas(cantidad))),
+      );
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppStrings.alertasErrorMarcar)),
+      );
+    }
   }
 
   // Marca la alerta como vista o, si ya lo estaba, la vuelve a dejar como
