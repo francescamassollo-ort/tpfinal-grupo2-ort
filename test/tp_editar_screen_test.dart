@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tpfinal_grupo2/models/insumo.dart';
 import 'package:tpfinal_grupo2/models/trabajo_practico.dart';
+import 'package:tpfinal_grupo2/models/usuario.dart';
+import 'package:tpfinal_grupo2/models/usuario_actual.dart';
 import 'package:tpfinal_grupo2/providers/insumo_providers.dart';
+import 'package:tpfinal_grupo2/providers/role_provider.dart';
 import 'package:tpfinal_grupo2/providers/trabajopractico_provider.dart';
 import 'package:tpfinal_grupo2/providers/usuario_provider.dart';
 import 'package:tpfinal_grupo2/screens/tp/tp_editar_screen.dart';
@@ -24,6 +27,9 @@ Insumo _insumo(String id, String nombre, {int stock = 10}) => Insumo(
 class _TpServiceFalso extends Fake implements TpService {
   final creados = <TrabajoPractico>[];
   final actualizados = <TrabajoPractico>[];
+
+  /// Lo que se anotó en el historial en cada edición.
+  final cambiosAnotados = <List<String>>[];
   TrabajoPractico? existente;
   bool falla = false;
 
@@ -34,16 +40,24 @@ class _TpServiceFalso extends Fake implements TpService {
   Future<TrabajoPractico?> getById(String id) async => existente;
 
   @override
-  Future<String> create(TrabajoPractico tp) async {
+  Future<String> create(
+    TrabajoPractico tp, {
+    required UsuarioActual usuario,
+  }) async {
     if (falla) throw Exception('sin conexión');
     creados.add(tp);
     return 'nuevo';
   }
 
   @override
-  Future<void> update(TrabajoPractico tp) async {
+  Future<void> update(
+    TrabajoPractico tp, {
+    required UsuarioActual usuario,
+    required List<String> cambios,
+  }) async {
     if (falla) throw Exception('sin conexión');
     actualizados.add(tp);
+    cambiosAnotados.add(cambios);
   }
 
   // La misma regla que el servicio de verdad: falta lo que pide de más.
@@ -69,6 +83,7 @@ Future<void> _abrir(
   _TpServiceFalso servicio, {
   String? tpId,
   List<Insumo>? insumos,
+  UserRole rol = UserRole.administrador,
 }) async {
   tester.view.physicalSize = const Size(800, 1600);
   tester.view.devicePixelRatio = 1;
@@ -98,6 +113,9 @@ Future<void> _abrir(
     ProviderScope(
       overrides: [
         tpServiceProvider.overrideWithValue(servicio),
+        // Quién es y qué rol tiene, sin ir a Firebase: Ana (uid u1).
+        roleProvider.overrideWithValue(rol),
+        usuarioActualIdProvider.overrideWithValue('u1'),
         insumosProvider.overrideWith(
           (ref) => Stream.value(insumos ?? [_etanol, _acetona]),
         ),
@@ -285,6 +303,130 @@ void main() {
       await _abrir(tester, _TpServiceFalso(), tpId: 'no-existe');
 
       expect(find.text('No se encontró el trabajo práctico'), findsOneWidget);
+    });
+  });
+
+  group('el procedimiento', () {
+    Finder campoProcedimiento() =>
+        find.widgetWithText(TextFormField, 'Procedimiento (opcional)');
+
+    testWidgets('es un campo grande de hasta 3000 caracteres', (tester) async {
+      await _abrir(tester, _TpServiceFalso());
+
+      final campo = tester.widget<TextField>(
+        find.descendant(
+          of: campoProcedimiento(),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(campo.maxLength, 3000);
+      expect(campo.minLines, greaterThanOrEqualTo(6));
+    });
+
+    testWidgets('al crear se guarda con el TP', (tester) async {
+      final servicio = _TpServiceFalso();
+      await _abrir(tester, servicio);
+      await tester.enterText(_campoNombre, 'TP de prueba');
+      await tester.enterText(campoProcedimiento(), '  1. Pesar\n2. Mezclar  ');
+      await _agregarInsumo(tester, 'Etanol absoluto');
+
+      await _guardar(tester);
+
+      expect(servicio.creados.single.procedimiento, '1. Pesar\n2. Mezclar');
+    });
+
+    testWidgets('es opcional: sin escribirlo el TP se guarda', (tester) async {
+      final servicio = _TpServiceFalso();
+      await _abrir(tester, servicio);
+      await tester.enterText(_campoNombre, 'TP de prueba');
+      await _agregarInsumo(tester, 'Etanol absoluto');
+
+      await _guardar(tester);
+
+      expect(servicio.creados.single.procedimiento, '');
+    });
+
+    testWidgets('al editar abre con el procedimiento y lo guarda cambiado',
+        (tester) async {
+      final servicio = _TpServiceFalso()
+        ..existente = _tpExistente.copyWith(procedimiento: 'Paso viejo');
+      await _abrir(tester, servicio, tpId: 't1');
+      expect(find.text('Paso viejo'), findsOneWidget);
+
+      await tester.enterText(campoProcedimiento(), 'Paso nuevo');
+      await _guardar(tester);
+
+      expect(servicio.actualizados.single.procedimiento, 'Paso nuevo');
+      expect(servicio.cambiosAnotados.single, ['Modificó el procedimiento']);
+    });
+  });
+
+  group('el historial al editar', () {
+    testWidgets('anota qué insumos se agregaron, quitaron o cambiaron',
+        (tester) async {
+      final servicio = _TpServiceFalso()..existente = _tpExistente;
+      await _abrir(tester, servicio, tpId: 't1');
+
+      // Etanol pasa de 3 a 4 y se suma la acetona.
+      await tester.tap(find.byTooltip('Aumentar cantidad'));
+      await tester.pump();
+      await _agregarInsumo(tester, 'Acetona');
+      await _guardar(tester);
+
+      // Salen en el orden en que están los insumos en el TP.
+      expect(servicio.cambiosAnotados.single, [
+        'Cambió la cantidad de Etanol absoluto (de 3 a 4)',
+        'Agregó el insumo Acetona (cantidad 1)',
+      ]);
+    });
+
+    testWidgets('si no cambió nada, no hay nada que anotar', (tester) async {
+      final servicio = _TpServiceFalso()..existente = _tpExistente;
+      await _abrir(tester, servicio, tpId: 't1');
+
+      await _guardar(tester);
+
+      expect(servicio.cambiosAnotados.single, isEmpty);
+    });
+  });
+
+  group('quién puede editar', () {
+    testWidgets('el docente que armó el TP lo edita', (tester) async {
+      final servicio = _TpServiceFalso()
+        ..existente = _tpExistente.copyWith(creadoPor: 'u1');
+      await _abrir(tester, servicio, tpId: 't1', rol: UserRole.docente);
+
+      expect(find.text('TP de enzimas'), findsOneWidget);
+    });
+
+    testWidgets('otro docente ve un aviso y no el formulario', (tester) async {
+      final servicio = _TpServiceFalso()
+        ..existente = _tpExistente.copyWith(creadoPor: 'otra-persona');
+      await _abrir(tester, servicio, tpId: 't1', rol: UserRole.docente);
+
+      expect(
+        find.text(
+          'Solo quien armó el trabajo práctico o un administrador puede editarlo',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('TP de enzimas'), findsNothing);
+    });
+
+    testWidgets('un TP sin dueño (de antes) no lo edita un docente',
+        (tester) async {
+      final servicio = _TpServiceFalso()..existente = _tpExistente;
+      await _abrir(tester, servicio, tpId: 't1', rol: UserRole.docente);
+
+      expect(find.text('TP de enzimas'), findsNothing);
+    });
+
+    testWidgets('el administrador edita cualquiera, también sin dueño',
+        (tester) async {
+      final servicio = _TpServiceFalso()..existente = _tpExistente;
+      await _abrir(tester, servicio, tpId: 't1');
+
+      expect(find.text('TP de enzimas'), findsOneWidget);
     });
   });
 }

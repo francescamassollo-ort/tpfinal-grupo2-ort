@@ -5,10 +5,11 @@ import 'package:go_router/go_router.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_strings.dart';
 import '../../core/app_text_styles.dart';
-import '../../models/usuario.dart';
+import '../../core/permisos.dart';
 import '../../providers/role_provider.dart';
 import '../../providers/tp_busqueda_provider.dart';
 import '../../providers/trabajopractico_provider.dart';
+import '../../providers/usuario_provider.dart';
 import '../../widgets/tp_card.dart';
 import '../../widgets/contenido_centrado.dart';
 
@@ -114,9 +115,10 @@ class _TpListaScreenState extends ConsumerState<TpListaScreen> {
     // La lista ya filtrada por nombre: la pantalla solo la dibuja.
     final filtradosAsync = ref.watch(tpsFiltradosProvider);
     final role = ref.watch(roleProvider);
-    // Solo admin y docente editan y eliminan TPs.
-    final puedeEditar =
-        role == UserRole.administrador || role == UserRole.docente;
+    final usuarioId = ref.watch(usuarioActualIdProvider);
+    // Admin y docente ven la papelera; pero cada TP lo edita o elimina solo
+    // quien lo armó (docente) o un administrador.
+    final puedeEditar = Permisos.puedeEditarTps(role);
 
     return SafeArea(
       child: Padding(
@@ -231,9 +233,17 @@ class _TpListaScreenState extends ConsumerState<TpListaScreen> {
                             // push (no go) apila el detalle, así "volver"
                             // regresa a la lista. Solo viaja el id.
                             onTap: _modoSeleccion
-                                ? () => _alternarSeleccionado(tp.id)
+                                ? () => Permisos.puedeEditarTp(role, usuarioId, tp)
+                                    ? _alternarSeleccionado(tp.id)
+                                    : ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            AppStrings.tpSinPermisoEliminar,
+                                          ),
+                                        ),
+                                      )
                                 : () => context.push('/tp/detalle/${tp.id}'),
-                            onEditar: puedeEditar
+                            onEditar: Permisos.puedeEditarTp(role, usuarioId, tp)
                                 ? () => context.push('/tp/editar/${tp.id}')
                                 : null,
                           );
