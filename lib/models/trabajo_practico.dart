@@ -41,16 +41,31 @@ class TrabajoPractico {
     required this.docente,
     required this.insumos,
     this.activo = true,
+    this.procedimiento = '',
+    this.creadoPor,
   });
- 
+
+  /// Largo máximo del procedimiento. Las reglas de Firestore lo exigen también.
+  static const int maxProcedimiento = 3000;
+
   final String id;
   final String nombre;
   final String descripcion;
   final DateTime fecha;
+
+  /// Nombre del docente que armó el TP (para mostrar).
   final String docente;
   final List<InsumoRequerido> insumos;
   final bool activo;
- 
+
+  /// Los pasos del trabajo práctico. Texto largo; vacío si no se completó.
+  final String procedimiento;
+
+  /// Id de la cuenta de quien creó el TP: es lo que decide quién puede
+  /// editarlo (el docente que lo armó y los administradores). Es null en los TP
+  /// anteriores a este campo: esos solo los edita un administrador.
+  final String? creadoPor;
+
   factory TrabajoPractico.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> snapshot,
     SnapshotOptions? options,
@@ -67,9 +82,11 @@ class TrabajoPractico {
               InsumoRequerido.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
       activo: (data['activo'] as bool?) ?? true,
+      procedimiento: (data['procedimiento'] as String?) ?? '',
+      creadoPor: data['creadoPor'] as String?,
     );
   }
- 
+
   Map<String, dynamic> toFirestore() => {
         'nombre': nombre,
         'descripcion': descripcion,
@@ -77,8 +94,11 @@ class TrabajoPractico {
         'docente': docente,
         'insumos': insumos.map((e) => e.toMap()).toList(),
         'activo': activo,
+        'procedimiento': procedimiento,
+        // Sin creador (TP viejos) no se escribe el campo.
+        if (creadoPor != null) 'creadoPor': creadoPor,
       };
- 
+
   TrabajoPractico copyWith({
     String? nombre,
     String? descripcion,
@@ -86,6 +106,8 @@ class TrabajoPractico {
     String? docente,
     List<InsumoRequerido>? insumos,
     bool? activo,
+    String? procedimiento,
+    String? creadoPor,
   }) =>
       TrabajoPractico(
         id: id,
@@ -95,8 +117,10 @@ class TrabajoPractico {
         docente: docente ?? this.docente,
         insumos: insumos ?? this.insumos,
         activo: activo ?? this.activo,
+        procedimiento: procedimiento ?? this.procedimiento,
+        creadoPor: creadoPor ?? this.creadoPor,
       );
- 
+
   @override
   bool operator ==(Object other) =>
       other is TrabajoPractico &&
@@ -106,9 +130,11 @@ class TrabajoPractico {
       other.fecha == fecha &&
       other.docente == docente &&
       other.activo == activo &&
+      other.procedimiento == procedimiento &&
+      other.creadoPor == creadoPor &&
       listEquals(other.insumos, insumos);
- 
+
   @override
-  int get hashCode =>
-      Object.hash(id, nombre, descripcion, fecha, activo,docente, Object.hashAll(insumos));
+  int get hashCode => Object.hash(id, nombre, descripcion, fecha, activo,
+      docente, procedimiento, creadoPor, Object.hashAll(insumos));
 }

@@ -1,3 +1,4 @@
+import '../models/trabajo_practico.dart';
 import '../models/usuario.dart';
 
 /// Qué puede hacer cada rol con los insumos. Está en un solo lugar para que el
@@ -38,6 +39,16 @@ class Permisos {
   /// administrador; el ayudante solo los ve.
   static bool puedeEditarTps(UserRole rol) =>
       rol == UserRole.administrador || rol == UserRole.docente;
+
+  /// Editar o eliminar **este** trabajo práctico: el docente que lo armó y los
+  /// administradores. Los demás docentes (y el ayudante) lo ven pero no lo
+  /// tocan. Un TP anterior al campo "creadoPor" no tiene dueño: solo lo edita un
+  /// administrador.
+  static bool puedeEditarTp(UserRole rol, String usuarioId, TrabajoPractico tp) =>
+      rol == UserRole.administrador ||
+      (rol == UserRole.docente &&
+          tp.creadoPor != null &&
+          tp.creadoPor == usuarioId);
 
   /// Registrar un consumo (salida de stock). El docente solo mira.
   static bool puedeRegistrarConsumo(UserRole rol) =>

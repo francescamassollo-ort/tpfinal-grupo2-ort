@@ -6,9 +6,11 @@ import '../../core/app_colors.dart';
 import '../../core/app_strings.dart';
 import '../../core/app_text_styles.dart';
 import '../../core/breakpoints.dart';
+import '../../core/permisos.dart';
 import '../../models/insumo.dart';
 import '../../models/trabajo_practico.dart';
 import '../../providers/insumo_providers.dart';
+import '../../providers/role_provider.dart';
 import '../../providers/trabajopractico_provider.dart';
 import '../../providers/usuario_provider.dart';
 import '../../widgets/campo_fecha.dart';
@@ -45,10 +47,26 @@ class TpEditarScreen extends ConsumerWidget {
     if (id == null) return const _FormularioTp();
 
     final tpAsync = ref.watch(tpPorIdProvider(id));
+    final rol = ref.watch(roleProvider);
+    final usuarioId = ref.watch(usuarioActualIdProvider);
     return tpAsync.when(
       data: (tp) => tp == null
           ? const _Marco(child: Center(child: Text(AppStrings.tpNoEncontrado)))
-          : _FormularioTp(tp: tp),
+          // Solo quien armó el TP y los administradores lo editan; si se llega
+          // por un enlace directo, se avisa en vez de mostrar el formulario.
+          : !Permisos.puedeEditarTp(rol, usuarioId, tp)
+              ? const _Marco(
+                  child: Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        AppStrings.tpSinPermisoEditar,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                )
+              : _FormularioTp(tp: tp),
       loading: () =>
           const _Marco(child: Center(child: CircularProgressIndicator())),
       error: (error, stack) =>
@@ -139,6 +157,7 @@ class _FormularioTpState extends ConsumerState<_FormularioTp> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nombreController;
   late final TextEditingController _descripcionController;
+  late final TextEditingController _procedimientoController;
   late DateTime _fecha;
   late List<InsumoRequerido> _insumos;
   bool _guardando = false;
@@ -149,6 +168,8 @@ class _FormularioTpState extends ConsumerState<_FormularioTp> {
     final tp = widget.tp;
     _nombreController = TextEditingController(text: tp?.nombre ?? '');
     _descripcionController = TextEditingController(text: tp?.descripcion ?? '');
+    _procedimientoController =
+        TextEditingController(text: tp?.procedimiento ?? '');
     _fecha = tp?.fecha ?? DateTime.now();
     _insumos = List.of(tp?.insumos ?? const <InsumoRequerido>[]);
   }
@@ -157,6 +178,7 @@ class _FormularioTpState extends ConsumerState<_FormularioTp> {
   void dispose() {
     _nombreController.dispose();
     _descripcionController.dispose();
+    _procedimientoController.dispose();
     super.dispose();
   }
 
@@ -243,6 +265,7 @@ class _FormularioTpState extends ConsumerState<_FormularioTp> {
     final original = widget.tp;
     final nombre = _nombreController.text.trim();
     final descripcion = _descripcionController.text.trim();
+    final procedimiento = _procedimientoController.text.trim();
 
     try {
       if (original == null) {
@@ -257,16 +280,20 @@ class _FormularioTpState extends ConsumerState<_FormularioTp> {
             fecha: _fecha,
             insumos: _insumos,
             docente: docente,
+            procedimiento: procedimiento,
           ),
         );
       } else {
-        // En edición se conserva el docente que creó el TP.
+        // En edición se conserva el docente que creó el TP. El servicio anota
+        // en el historial qué cambió respecto del original.
         await notifier.actualizar(
+          original,
           original.copyWith(
             nombre: nombre,
             descripcion: descripcion,
             fecha: _fecha,
             insumos: _insumos,
+            procedimiento: procedimiento,
           ),
         );
       }
@@ -354,6 +381,20 @@ class _FormularioTpState extends ConsumerState<_FormularioTp> {
                     ),
                     const SizedBox(height: 12),
                     CampoFecha(fecha: _fecha, onTap: _elegirFecha),
+                    const SizedBox(height: 12),
+                    // Texto largo: los pasos del trabajo práctico.
+                    TextFormField(
+                      controller: _procedimientoController,
+                      minLines: 6,
+                      maxLines: 14,
+                      maxLength: TrabajoPractico.maxProcedimiento,
+                      keyboardType: TextInputType.multiline,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        hintText: AppStrings.tpProcedimientoHint,
+                        alignLabelWithHint: true,
+                      ),
+                    ),
                   ],
                 ),
               ),

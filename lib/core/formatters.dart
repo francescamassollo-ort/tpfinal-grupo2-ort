@@ -7,6 +7,13 @@ String formatearFecha(DateTime fecha) {
   return '$dia/$mes/${fecha.year}';
 }
 
+/// dd/MM/yyyy HH:mm.
+String formatearFechaYHora(DateTime fecha) {
+  final hora = fecha.hour.toString().padLeft(2, '0');
+  final minuto = fecha.minute.toString().padLeft(2, '0');
+  return '${formatearFecha(fecha)} $hora:$minuto';
+}
+
 /// 5.0 -> "5"; 2.5 -> "2.5".
 String formatearCantidad(double cantidad) =>
     cantidad == cantidad.truncateToDouble()
