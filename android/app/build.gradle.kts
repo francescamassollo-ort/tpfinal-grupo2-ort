@@ -34,6 +34,8 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // Sin esto R8 rompe el build release por el OCR (ML Kit).
+            proguardFiles("proguard-rules.pro")
         }
     }
 }
