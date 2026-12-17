@@ -122,12 +122,45 @@ service cloud.firestore {
     }
 
     // ---- Trabajos prácticos -------------------------------------------------
-    // Los crean y editan el administrador y el docente; el ayudante los ve. La
-    // baja es lógica (activo: false), por eso no se borran.
+    // Los ven todos. Los crea el administrador o el docente (a su nombre: el
+    // campo creadoPor tiene que ser su propio id). Los edita el administrador o
+    // el docente que lo creó; un TP sin creadoPor (anterior a este campo) solo
+    // lo edita un administrador. El procedimiento tiene hasta 3000 caracteres.
+    // La baja es lógica (activo: false), por eso no se borran.
+    function procedimientoValido(d) {
+      return !('procedimiento' in d) ||
+        (d.procedimiento is string && d.procedimiento.size() <= 3000);
+    }
+
+    function esCreadorDelTp(tp) {
+      return tieneRol(['docente']) && tp.get('creadoPor', null) == request.auth.uid;
+    }
+
     match /listasTP/{tpId} {
       allow read: if puedeLeer();
-      allow create, update: if tieneRol(['administrador', 'docente']);
+      allow create: if procedimientoValido(request.resource.data) &&
+        (esAdmin() ||
+          tieneRol(['docente']) &&
+            request.resource.data.get('creadoPor', null) == request.auth.uid);
+      allow update: if procedimientoValido(request.resource.data) &&
+        (esAdmin() ||
+          esCreadorDelTp(resource.data) &&
+            request.resource.data.get('creadoPor', null) ==
+              resource.data.get('creadoPor', null));
       allow delete: if false;
+
+      // Historial de cambios del TP: quién lo tocó, cuándo y qué cambió. Lo ven
+      // todos; lo anota quien puede editar el TP, a su nombre, y no se edita ni
+      // se borra. Se escribe en el mismo lote que el cambio del TP, por eso mira
+      // cómo queda el TP después (getAfter).
+      match /cambios/{cambioId} {
+        allow read: if puedeLeer();
+        allow create: if request.resource.data.usuarioId == request.auth.uid &&
+          (esAdmin() ||
+            esCreadorDelTp(
+              getAfter(/databases/$(database)/documents/listasTP/$(tpId)).data));
+        allow update, delete: if false;
+      }
     }
 
     // ---- Ubicaciones --------------------------------------------------------

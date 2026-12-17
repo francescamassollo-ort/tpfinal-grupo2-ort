@@ -6,11 +6,13 @@ import '../../core/app_colors.dart';
 import '../../core/app_strings.dart';
 import '../../core/app_text_styles.dart';
 import '../../core/formatters.dart';
+import '../../core/permisos.dart';
 import '../../models/trabajo_practico.dart';
-import '../../models/usuario.dart';
 import '../../providers/insumo_providers.dart';
 import '../../providers/role_provider.dart';
 import '../../providers/trabajopractico_provider.dart';
+import '../../providers/usuario_provider.dart';
+import '../../widgets/historial_de_cambios_tp.dart';
 import '../../widgets/indicador_disponibilidad_tp.dart';
 import '../../widgets/tp_insumo_fila.dart';
 import '../../widgets/contenido_centrado.dart';
@@ -134,9 +136,9 @@ class _DetalleTp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final role = ref.watch(roleProvider);
-    // Solo admin y docente editan y eliminan TPs.
-    final puedeEditar =
-        role == UserRole.administrador || role == UserRole.docente;
+    final usuarioId = ref.watch(usuarioActualIdProvider);
+    // Edita y elimina este TP quien lo armó (docente) y los administradores.
+    final puedeEditar = Permisos.puedeEditarTp(role, usuarioId, tp);
     final insumosAsync = ref.watch(insumosProvider);
     final disponibilidad = ref.watch(disponibilidadTpProvider(tp));
 
@@ -214,15 +216,36 @@ class _DetalleTp extends ConsumerWidget {
                         insumo: porId[requerido.insumoId],
                         falta: faltantes.containsKey(requerido.insumoId),
                       ),
+                  if (tp.procedimiento.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            AppStrings.tpProcedimientoTitulo,
+                            style: AppTextStyles.listItemSubtitle
+                                .copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 6),
+                          // Se puede seleccionar y copiar, es texto largo.
+                          SelectableText(
+                            tp.procedimiento,
+                            style: AppTextStyles.itemDetail,
+                          ),
+                        ],
+                      ),
+                    ),
                   if (tp.docente.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
                       child: Text(
                         AppStrings.tpDocenteACargo(tp.docente),
                         style: AppTextStyles.listItemSubtitle
                             .copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
+                  HistorialDeCambiosTp(tpId: tp.id),
                 ],
               );
             },

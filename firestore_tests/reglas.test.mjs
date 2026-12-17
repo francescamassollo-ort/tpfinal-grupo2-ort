@@ -92,6 +92,7 @@ beforeEach(async () => {
       await setDoc(doc(db, 'usuarios/admin'), USUARIO('administrador'));
       await setDoc(doc(db, 'usuarios/ayudante'), USUARIO('ayudante'));
       await setDoc(doc(db, 'usuarios/docente'), USUARIO('docente'));
+      await setDoc(doc(db, 'usuarios/docente2'), USUARIO('docente'));
       await setDoc(doc(db, 'usuarios/baja'), USUARIO('administrador', { activo: false }));
       await setDoc(doc(db, 'insumos/i1'), INSUMO);
       await setDoc(doc(db, 'movimientosStock/m1'), {
@@ -99,7 +100,11 @@ beforeEach(async () => {
         tipo: 'entrada', cantidad: 5, fecha: new Date(),
       });
       await setDoc(doc(db, 'listaCompras/c1'), { insumoId: 'i1', cantidad: 3 });
+      // t1 es de antes del campo creadoPor; t2 lo armó el docente.
       await setDoc(doc(db, 'listasTP/t1'), { nombre: 'TP 1', activo: true, insumos: [] });
+      await setDoc(doc(db, 'listasTP/t2'), {
+        nombre: 'TP 2', activo: true, insumos: [], creadoPor: 'docente',
+      });
       await setDoc(doc(db, 'ubicaciones/armario1'), { nombre: 'Armario 1' });
       await setDoc(doc(db, 'alertasVistas/docente_a1'), { usuarioId: 'docente', alertaId: 'a1' });
     });
@@ -279,19 +284,114 @@ describe('trabajos prácticos', () => {
     }
   });
 
-  it('administrador y docente los crean y editan; el ayudante no', async () => {
-    for (const uid of ['admin', 'docente']) {
-      const db = como(uid);
-      await assertSucceeds(setDoc(doc(db, `listasTP/${uid}`), { nombre: 'Nuevo', activo: true, insumos: [] }));
-      await assertSucceeds(updateDoc(doc(db, 'listasTP/t1'), { activo: false }));
-    }
-    const ayudante = como('ayudante');
-    await assertFails(setDoc(doc(ayudante, 'listasTP/x'), { nombre: 'Nuevo', activo: true, insumos: [] }));
-    await assertFails(updateDoc(doc(ayudante, 'listasTP/t1'), { nombre: 'Otro' }));
+  it('el administrador y el docente los crean; el docente solo a su nombre; el ayudante no', async () => {
+    const nuevo = (extra = {}) => ({ nombre: 'Nuevo', activo: true, insumos: [], ...extra });
+
+    await assertSucceeds(setDoc(doc(como('admin'), 'listasTP/a'), nuevo()));
+    await assertSucceeds(setDoc(doc(como('docente'), 'listasTP/b'), nuevo({ creadoPor: 'docente' })));
+
+    // Un docente no puede crear uno a nombre de otra persona, ni sin dueño.
+    await assertFails(setDoc(doc(como('docente'), 'listasTP/c'), nuevo({ creadoPor: 'docente2' })));
+    await assertFails(setDoc(doc(como('docente'), 'listasTP/d'), nuevo()));
+
+    await assertFails(setDoc(doc(como('ayudante'), 'listasTP/x'), nuevo({ creadoPor: 'ayudante' })));
+  });
+
+  it('el administrador edita cualquiera, también los de antes del campo creadoPor', async () => {
+    const admin = como('admin');
+    await assertSucceeds(updateDoc(doc(admin, 'listasTP/t1'), { nombre: 'Editado' }));
+    await assertSucceeds(updateDoc(doc(admin, 'listasTP/t2'), { nombre: 'Editado' }));
+  });
+
+  it('el docente edita solo los que armó', async () => {
+    await assertSucceeds(updateDoc(doc(como('docente'), 'listasTP/t2'), { nombre: 'Editado' }));
+    // Otro docente no puede editarlo.
+    await assertFails(updateDoc(doc(como('docente2'), 'listasTP/t2'), { nombre: 'Editado' }));
+    // Los TP sin dueño (de antes) solo los edita un administrador.
+    await assertFails(updateDoc(doc(como('docente'), 'listasTP/t1'), { nombre: 'Editado' }));
+  });
+
+  it('el docente no se puede apropiar de un TP ni cambiar el dueño', async () => {
+    await assertFails(updateDoc(doc(como('docente'), 'listasTP/t2'), { creadoPor: 'docente2' }));
+    await assertFails(updateDoc(doc(como('docente2'), 'listasTP/t2'), { creadoPor: 'docente2' }));
+    await assertFails(updateDoc(doc(como('docente'), 'listasTP/t1'), { creadoPor: 'docente' }));
+  });
+
+  it('el ayudante no edita ningún TP', async () => {
+    await assertFails(updateDoc(doc(como('ayudante'), 'listasTP/t2'), { nombre: 'Otro' }));
+  });
+
+  it('el procedimiento admite hasta 3000 caracteres', async () => {
+    const docente = como('docente');
+    await assertSucceeds(updateDoc(doc(docente, 'listasTP/t2'), { procedimiento: 'a'.repeat(3000) }));
+    await assertFails(updateDoc(doc(docente, 'listasTP/t2'), { procedimiento: 'a'.repeat(3001) }));
+    await assertFails(updateDoc(doc(como('admin'), 'listasTP/t2'), { procedimiento: 'a'.repeat(3001) }));
   });
 
   it('un TP no se borra: la baja es lógica', async () => {
     await assertFails(deleteDoc(doc(como('admin'), 'listasTP/t1')));
+  });
+});
+
+describe('historial de cambios de un trabajo práctico', () => {
+  const anotacion = (uid) => ({
+    usuarioId: uid, usuarioNombre: `Persona ${uid}`, fecha: new Date(), cambios: ['Modificó el procedimiento'],
+  });
+
+  it('todos lo leen', async () => {
+    await entorno.withSecurityRulesDisabled(async (contexto) => {
+      await setDoc(doc(contexto.firestore(), 'listasTP/t2/cambios/h1'), anotacion('docente'));
+    });
+    for (const uid of ['admin', 'ayudante', 'docente', 'docente2']) {
+      await assertSucceeds(getDocs(collection(como(uid), 'listasTP/t2/cambios')));
+    }
+  });
+
+  it('lo anotan el administrador y el docente que armó el TP, a su nombre', async () => {
+    await assertSucceeds(setDoc(doc(como('admin'), 'listasTP/t2/cambios/h1'), anotacion('admin')));
+    await assertSucceeds(setDoc(doc(como('admin'), 'listasTP/t1/cambios/h1'), anotacion('admin')));
+    await assertSucceeds(setDoc(doc(como('docente'), 'listasTP/t2/cambios/h2'), anotacion('docente')));
+  });
+
+  it('no se puede anotar a nombre de otra persona', async () => {
+    await assertFails(setDoc(doc(como('docente'), 'listasTP/t2/cambios/h3'), anotacion('admin')));
+    await assertFails(setDoc(doc(como('admin'), 'listasTP/t2/cambios/h4'), anotacion('docente')));
+  });
+
+  it('otro docente, un TP ajeno o el ayudante no anotan', async () => {
+    await assertFails(setDoc(doc(como('docente2'), 'listasTP/t2/cambios/h5'), anotacion('docente2')));
+    await assertFails(setDoc(doc(como('docente'), 'listasTP/t1/cambios/h6'), anotacion('docente')));
+    await assertFails(setDoc(doc(como('ayudante'), 'listasTP/t2/cambios/h7'), anotacion('ayudante')));
+  });
+
+  it('lo anotado no se edita ni se borra, ni siquiera el administrador', async () => {
+    await entorno.withSecurityRulesDisabled(async (contexto) => {
+      await setDoc(doc(contexto.firestore(), 'listasTP/t2/cambios/h1'), anotacion('docente'));
+    });
+    await assertFails(updateDoc(doc(como('admin'), 'listasTP/t2/cambios/h1'), { cambios: [] }));
+    await assertFails(deleteDoc(doc(como('admin'), 'listasTP/t2/cambios/h1')));
+  });
+
+  it('crear un TP y su primera anotación en un solo lote funciona', async () => {
+    const db = como('docente');
+    const lote = writeBatch(db);
+    lote.set(doc(db, 'listasTP/nuevo'), { nombre: 'Nuevo', activo: true, insumos: [], creadoPor: 'docente' });
+    lote.set(doc(db, 'listasTP/nuevo/cambios/h1'), { ...anotacion('docente'), cambios: ['Creó el trabajo práctico'] });
+    await assertSucceeds(lote.commit());
+  });
+
+  it('editar un TP y anotar el cambio en un solo lote funciona; si no es suyo, falla todo', async () => {
+    const docente = como('docente');
+    const propio = writeBatch(docente);
+    propio.update(doc(docente, 'listasTP/t2'), { procedimiento: 'Pasos' });
+    propio.set(doc(docente, 'listasTP/t2/cambios/h1'), anotacion('docente'));
+    await assertSucceeds(propio.commit());
+
+    const otro = como('docente2');
+    const ajeno = writeBatch(otro);
+    ajeno.update(doc(otro, 'listasTP/t2'), { procedimiento: 'Otro' });
+    ajeno.set(doc(otro, 'listasTP/t2/cambios/h2'), anotacion('docente2'));
+    await assertFails(ajeno.commit());
   });
 });
 

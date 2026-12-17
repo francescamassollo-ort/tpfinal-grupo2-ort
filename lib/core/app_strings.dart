@@ -335,6 +335,18 @@ class AppStrings {
   static const String tpSinInsumosError = 'Agregá al menos un insumo';
   static const String tpGenerarLista = 'Generar lista';
   static const String tpErrorGuardar = 'No se pudo guardar el trabajo práctico';
+  static const String tpProcedimientoHint = 'Procedimiento (opcional)';
+  static const String tpProcedimientoTitulo = 'Procedimiento';
+  static const String tpHistorialTitulo = 'Historial de cambios';
+  static const String tpHistorialVacio = 'Todavía no hay cambios registrados';
+  static const String tpHistorialError =
+      'No se pudo cargar el historial de cambios';
+  static String tpHistorialQuien(String nombre, String fecha) =>
+      '$nombre · $fecha';
+  static const String tpSinPermisoEditar =
+      'Solo quien armó el trabajo práctico o un administrador puede editarlo';
+  static const String tpSinPermisoEliminar =
+      'Solo quien armó el trabajo práctico o un administrador puede eliminarlo';
   static const String tpStockInsuficiente = 'Stock insuficiente';
   static String tpStockUnidades(int stock) => 'Stock: $stock u.';
 
